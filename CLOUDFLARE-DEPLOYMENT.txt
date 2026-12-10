@@ -1,0 +1,13 @@
+TOP RIGHT CLEANING — CLOUDFLARE DEPLOYMENT
+
+Cloudflare Workers Builds is connected to this repository's main branch.
+The D1 database name is topright-cleaning-requests.
+The D1 database ID is configured in wrangler.jsonc.
+The quote_requests table and its created_at index have been created in D1.
+
+Before the admin features can work, configure these Worker secrets in Cloudflare:
+- ADMIN_USERNAME
+- ADMIN_PASSWORD
+- SESSION_SECRET
+
+Keep ADMIN_PASSWORD and SESSION_SECRET private. Do not commit their values to this repository.
