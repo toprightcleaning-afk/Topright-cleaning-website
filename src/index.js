@@ -233,7 +233,7 @@ export default {
       }
       if (url.pathname === "/api/time-entries" && request.method === "GET") {
         if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
-        const result = await env.DB.prepare("SELECT employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
+        const result = await env.DB.prepare("SELECT id, employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
         return json({ entries: result.results || [] });
       }
       if (url.pathname === "/api/requests" && request.method === "GET") {
