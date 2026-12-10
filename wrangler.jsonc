@@ -8,6 +8,7 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  // D1 binding points to the existing Cloudflare database.
   "d1_databases": [
     {
       "binding": "DB",
