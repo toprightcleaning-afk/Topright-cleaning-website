@@ -73,7 +73,7 @@ async function passwordHash(password, salt) {
   return b64url(bits);
 }
 function adminPage() {
-  return String.raw\`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top Right Cleaning | Admin</title><style>
+  return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top Right Cleaning | Admin</title><style>
 *{box-sizing:border-box}body{margin:0;background:#071426;color:#f8fafc;font:16px system-ui,Arial,sans-serif}.wrap{max-width:1200px;margin:0 auto;padding:28px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #ffffff22;padding-bottom:20px}h1{font-size:24px;margin:0}p{color:#b9c5d6}.btn{background:#f8bd22;color:#111827;border:0;border-radius:7px;padding:9px 12px;font-weight:800;cursor:pointer;margin:2px}.danger{background:#ef4444;color:white}.secondary{background:#dbeafe;color:#10213a}.tablewrap{overflow:auto;margin-top:14px;background:#0b2140;border:1px solid #ffffff20;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:720px}th,td{text-align:left;padding:12px;border-bottom:1px solid #ffffff18;vertical-align:top}th{color:#ffe17a}td{color:#e4ebf5}.muted{color:#b9c5d6}.error{color:#ffb4b4}.section{margin-top:34px}input{padding:12px;border-radius:7px;border:1px solid #cbd5e1;min-width:0}
 </style></head><body><div class="wrap"><header><div><h1>TOP RIGHT CLEANING — Admin</h1><p>Manage customer requests, employee accounts, and time records.</p></div><button class="btn" id="logout">Log out</button></header>
 <section class="section"><h2>Customer quote requests</h2><p id="message" class="muted">Loading…</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Name / Company</th><th>Email / Phone</th><th>Property</th><th>Frequency</th><th>Details</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table></div></section>
@@ -93,7 +93,7 @@ window.editEntry=async(id,action,created)=>{const nextAction=prompt('Entry actio
 window.deleteEntry=async id=>{if(!confirm('Permanently delete this time-clock record?'))return;try{await send('/api/time-entries/'+id,'DELETE');loadClock()}catch(e){alert(e.message)}};
 document.getElementById('employeeForm').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,b=Object.fromEntries(new FormData(f));b.pay_rate=Number(b.pay_rate);const m=document.getElementById('employeeMessage');try{await send('/api/employees','POST',b);f.reset();m.textContent='Employee login created.';m.className='muted';loadEmployees()}catch(err){m.textContent=err.message;m.className='error'}};
 document.getElementById('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.href='/'};load();loadClock();loadEmployees();
-</script></body></html>\`;
+</script></body></html>`;
 }
 export default {
   async fetch(request, env) {
