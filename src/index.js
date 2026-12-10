@@ -190,18 +190,7 @@ export default {
 </style></head><body><main class="panel"><h1>TOP RIGHT CLEANING</h1><p class="sub">Employee Time Clock</p><form id="clockForm"><div class="field"><label for="employee">Employee name</label><input id="employee" name="employee" maxlength="100" required autocomplete="name" placeholder="Enter your full name"></div><div class="field"><label for="pin">Employee PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" required autocomplete="off" placeholder="Enter your PIN"></div><div class="actions"><button class="btn" type="submit" data-action="Clock In">Clock In</button><button class="btn out" type="submit" data-action="Clock Out">Clock Out</button></div><p class="status" id="status" role="status"></p></form><a class="back" href="/">← Back to website</a></main><script>
 const form=document.getElementById('clockForm'),status=document.getElementById('status');form.addEventListener('submit',async e=>{e.preventDefault();const action=e.submitter.dataset.action;status.textContent='Submitting…';try{const r=await fetch('/api/clock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({employee:form.employee.value,pin:form.pin.value,action})});const d=await r.json();if(!r.ok)throw new Error(d.error||'Could not record time.');status.textContent=d.message;form.pin.value='';}catch(err){status.textContent=err.message;}});</script></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
-      if (url.pathname === "/api/clock" && request.method === "POST") {
-        const body = await readJson(request);
-        const employee = String(body.employee || "").trim();
-        const pin = String(body.pin || "");
-        const action = String(body.action || "");
-        if (!env.EMPLOYEE_CLOCK_PIN || pin !== env.EMPLOYEE_CLOCK_PIN) return json({ error: "Incorrect employee clock PIN." }, 401);
-        if (!employee || employee.length > 100 || !["Clock In", "Clock Out"].includes(action)) return json({ error: "Enter your name and choose Clock In or Clock Out." }, 400);
-        const last = await env.DB.prepare("SELECT action FROM employee_time_entries WHERE employee = ? ORDER BY id DESC LIMIT 1").bind(employee).first();
-        if ((action === "Clock In" && last?.action === "Clock In") || (action === "Clock Out" && (!last || last.action === "Clock Out"))) return json({ error: action === "Clock In" ? "You are already clocked in." : "You are not clocked in." }, 409);
-        await env.DB.prepare("INSERT INTO employee_time_entries (employee, action, created_at) VALUES (?, ?, datetime('now'))").bind(employee, action).run();
-        return json({ ok: true, message: action === "Clock In" ? "You are clocked in." : "You are clocked out." }, 201);
-      }
+      if (url.pathname === "/clock" || url.pathname === "/clock/") return Response.redirect(new URL("/employee", request.url).toString(), 302);
       if (url.pathname === "/api/time-entries" && request.method === "GET") {
         if (!await validSession(request, env)) return json({ error: "Sign in required." }, 401);
         const result = await env.DB.prepare("SELECT employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
