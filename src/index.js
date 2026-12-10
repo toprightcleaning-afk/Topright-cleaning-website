@@ -160,13 +160,15 @@ export default {
         const password = String(body.password || "");
         const rate = Number(body.pay_rate);
         if (!name || name.length > 100 || !/^[a-z0-9._-]{3,40}$/.test(username) || password.length < 8 || password.length > 200 || !Number.isFinite(rate) || rate < 0 || rate > 500) return json({ error: "Enter a name, username (3–40 letters/numbers), password (at least 8 characters), and hourly rate from $0 to $500." }, 400);
+        const duplicate = await env.DB.prepare("SELECT id FROM employees WHERE username = ? COLLATE NOCASE").bind(username).first();
+        if (duplicate) return json({ error: "That username is already in use. Choose a different username." }, 409);
         const salt = randomSalt(), hash = await passwordHash(password, salt);
         try {
           await env.DB.prepare("INSERT INTO employees (full_name, username, password_salt, password_hash, pay_rate, active, created_at) VALUES (?, ?, ?, ?, ?, 1, datetime('now'))").bind(name, username, salt, hash, rate).run();
-        } catch {
-          return json({ error: "That username is already in use." }, 409);
+        } catch (error) {
+          return json({ error: "Employee account could not be saved: " + String(error?.message || "Database error").slice(0, 240) }, 500);
         }
-        return json({ ok: true }, 201);
+        return json({ ok: true, message: "Employee login created successfully." }, 201);
       }
       const employeeEdit = url.pathname.match(/^\/api\/employees\/(\d+)$/);
       if (employeeEdit && (request.method === "PATCH" || request.method === "DELETE")) {
