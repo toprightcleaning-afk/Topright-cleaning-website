@@ -94,7 +94,7 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/employee" || url.pathname === "/employee/") {
-        return env.ASSETS.fetch(new Request(new URL("/employee.html", request.url), request));
+        return env.ASSETS.fetch(new Request(new URL("/employee.html", request.url).toString(), { headers: request.headers }));
       }
       if (url.pathname === "/api/employee/login" && request.method === "POST") {
         const body = await readJson(request);
