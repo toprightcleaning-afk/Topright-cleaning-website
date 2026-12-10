@@ -196,7 +196,7 @@ export default {
         if (!id) return json({ error: "Please sign in again." }, 401);
         const body = await readJson(request);
         const type = String(body.request_type || "").trim(), start = String(body.start_date || "").trim(), end = String(body.end_date || "").trim(), reason = String(body.reason || "").trim();
-        if (!["Vacation","Sick Leave","Personal"].includes(type) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || start > end || reason.length > 1000) return json({ error: "Choose a request type, valid start and end dates, and a reason under 1,000 characters." }, 400);
+        if (!["Vacation","Sick Leave","Personal"].includes(type) || !/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end || reason.length > 1000) return json({ error: "Choose a request type, valid start and end dates, and a reason under 1,000 characters." }, 400);
         await env.DB.prepare("INSERT INTO employee_time_off (employee_id, request_type, start_date, end_date, reason, status, created_at) VALUES (?, ?, ?, ?, ?, 'Pending', datetime('now'))").bind(id, type, start, end, reason).run();
         return json({ ok: true, message: "Your time-off request was submitted to management." }, 201);
       }
