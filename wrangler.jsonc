@@ -11,8 +11,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "topright-cleaning-requests",
-      "database_id": "8d82286d-5860-447d-aed1-a1ee08e62203",
+      "database_name": "topright-cleaning",
+      "database_id": "f3caa28a-53d3-4695-96ad-cb2f9799943f",
       "migrations_dir": "migrations"
     }
   ]
