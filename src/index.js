@@ -184,6 +184,35 @@ export default {
         await env.DB.prepare("INSERT INTO employee_time_entries (employee, employee_id, action, created_at) VALUES (?, ?, ?, datetime('now'))").bind(employee.full_name, id, action).run();
         return json({ ok: true, message: action === "Clock In" ? "You are clocked in." : "You are clocked out." }, 201);
       }
+      if (url.pathname === "/api/employee/time-off" && request.method === "GET") {
+        const id = await validEmployee(request, env);
+        if (!id) return json({ error: "Sign in required." }, 401);
+        const result = await env.DB.prepare("SELECT id, request_type, start_date, end_date, reason, status, admin_note, created_at FROM employee_time_off WHERE employee_id = ? ORDER BY id DESC LIMIT 100").bind(id).all();
+        return json({ requests: result.results || [] });
+      }
+      if (url.pathname === "/api/employee/time-off" && request.method === "POST") {
+        const id = await validEmployee(request, env);
+        if (!id) return json({ error: "Please sign in again." }, 401);
+        const body = await readJson(request);
+        const type = String(body.request_type || "").trim(), start = String(body.start_date || "").trim(), end = String(body.end_date || "").trim(), reason = String(body.reason || "").trim();
+        if (!["Vacation","Sick Leave","Personal"].includes(type) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || start > end || reason.length > 1000) return json({ error: "Choose a request type, valid start and end dates, and a reason under 1,000 characters." }, 400);
+        await env.DB.prepare("INSERT INTO employee_time_off (employee_id, request_type, start_date, end_date, reason, status, created_at) VALUES (?, ?, ?, ?, ?, 'Pending', datetime('now'))").bind(id, type, start, end, reason).run();
+        return json({ ok: true, message: "Your time-off request was submitted to management." }, 201);
+      }
+      if (url.pathname === "/api/time-off" && request.method === "GET") {
+        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const result = await env.DB.prepare("SELECT t.id, e.full_name AS employee_name, t.request_type, t.start_date, t.end_date, t.reason, t.status, t.created_at FROM employee_time_off t JOIN employees e ON e.id = t.employee_id ORDER BY CASE t.status WHEN 'Pending' THEN 0 ELSE 1 END, t.id DESC LIMIT 500").all();
+        return json({ requests: result.results || [] });
+      }
+      if (url.pathname.startsWith("/api/time-off/") && request.method === "PATCH") {
+        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const id = Number(url.pathname.slice("/api/time-off/".length));
+        const body = await readJson(request), status = String(body.status || "");
+        if (!Number.isInteger(id) || id < 1 || !["Approved","Denied"].includes(status)) return json({ error: "Choose Approved or Denied." }, 400);
+        const result = await env.DB.prepare("UPDATE employee_time_off SET status = ?, reviewed_at = datetime('now') WHERE id = ?").bind(status, id).run();
+        if (!result.meta.changes) return json({ error: "Time-off request not found." }, 404);
+        return json({ ok: true });
+      }
       if (url.pathname === "/api/employees" && request.method === "GET") {
         if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
         const result = await env.DB.prepare("SELECT id, full_name, job_title, username, pay_rate, active FROM employees ORDER BY full_name").all();
