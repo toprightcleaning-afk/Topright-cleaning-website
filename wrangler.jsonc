@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "topright",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "topright-cleaning-requests",
+      "database_id": "REPLACE_WITH_DATABASE_ID"
+    }
+  ]
+}
