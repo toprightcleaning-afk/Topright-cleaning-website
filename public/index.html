@@ -11,6 +11,21 @@
 .admin-link{font-size:.82rem;color:#9eacc0!important;border-bottom:1px solid #9eacc055;padding-bottom:2px}.admin-link:hover{color:var(--gold2)!important}.admin-overlay{display:none;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.78);padding:1rem;align-items:center;justify-content:center}.admin-overlay.open{display:flex}.admin-panel{width:min(420px,100%);background:#081a32;border:1px solid #d9ad2e;border-radius:13px;padding:1.6rem;box-shadow:0 25px 80px #000b;position:relative}.admin-panel h2{margin:.2rem 0 .35rem;color:white}.admin-panel p{color:#bdcadd;font-size:.92rem}.admin-panel .field{margin-top:1rem}.admin-panel .field label{color:#e5edf8}.admin-panel .field input{background:#fff}.admin-panel .btn{width:100%;margin-top:1.1rem}.admin-close{position:absolute;right:1rem;top:.8rem;background:transparent;border:0;color:white;font-size:1.5rem;cursor:pointer}.admin-note{font-size:.75rem!important;color:#f8d979!important;margin-top:1rem}.admin-status{display:none;margin-top:.8rem;padding:.7rem;border-radius:7px;background:#2a1d09;color:#ffe7a0;font-size:.85rem}
 @media(max-width:850px){.hero-grid,.band-grid,.quote-grid{grid-template-columns:1fr}.hero-art{max-width:650px;margin:0 auto}.cards{grid-template-columns:repeat(2,1fr)}.navlinks{display:none;position:absolute;top:76px;left:0;right:0;background:#061326;padding:1.2rem 4%;border-bottom:1px solid var(--line);flex-direction:column;align-items:flex-start}.navlinks.open{display:flex}.menu{display:block}.nav-cta{display:none}}
 @media(max-width:560px){.topbar .wrap{justify-content:center;text-align:center}.topbar .wrap span:last-child{display:none}.hero{padding:3rem 0 3.8rem}.hero-grid{gap:2rem}.hero h1{font-size:2.8rem}.cards,.process,.checks,.formgrid{grid-template-columns:1fr}.section{padding:3.5rem 0}.field.full{grid-column:auto}.formbox{padding:1.2rem}.art-caption{font-size:.72rem}}
+
+/* Cleaner quote form and live estimate */
+.formbox{border:1px solid #e5eaf1;border-radius:18px;padding:clamp(1.15rem,3vw,2rem);box-shadow:0 14px 38px rgba(2,12,27,.18)}
+.formbox h3{font-size:1.5rem;letter-spacing:-.025em;margin-bottom:1.35rem}
+.formgrid{gap:1.1rem}
+.field{gap:.45rem}
+.field label{font-size:.8rem;letter-spacing:.025em;color:#24344b}
+.field input,.field select,.field textarea{box-sizing:border-box;min-height:48px;padding:.85rem 1rem;border:1px solid #d7dee8;border-radius:10px;background:#fbfcfe;transition:border-color .15s,box-shadow .15s}
+.field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:#c28b10;box-shadow:0 0 0 3px rgba(226,177,47,.17);background:#fff}
+.field textarea{min-height:105px}
+#liveEstimate{display:block;margin-top:.35rem;padding:1rem 1.1rem;border:1px solid #e8d49b;border-left:4px solid #d5a21c;border-radius:10px;background:#fffbef;color:#5b4612;font-size:.94rem;font-weight:750;line-height:1.5}
+.field .fine{line-height:1.45}
+.formbox .btn{min-height:50px;border-radius:10px;box-shadow:0 5px 14px rgba(20,30,45,.13)}
+.form-status{border-radius:10px;line-height:1.5}
+@media(max-width:560px){.quote-grid{grid-template-columns:1fr;gap:1.5rem}.formbox{padding:1.1rem}.formgrid{grid-template-columns:1fr;gap:.9rem}.field.full{grid-column:auto}}
 </style>
 </head>
 <body>
