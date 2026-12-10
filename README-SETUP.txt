@@ -23,8 +23,7 @@ wrangler.jsonc      Cloudflare Worker and D1 configuration
 DEPLOYMENT CHECKLIST
 1. Create a PRIVATE GitHub repository named `topright-cleaning` and upload the contents of this ZIP (not the ZIP file itself).
 2. In Cloudflare, open Workers & Pages > Create application > Workers > Connect to Git. Choose the repository and deploy. If the dashboard asks for a build command, use `npx wrangler deploy`; if it asks for a root directory, leave it as `/`.
-3. In Cloudflare D1, create a database named `topright-cleaning-requests`. Copy its database ID into wrangler.jsonc, replacing REPLACE_WITH_DATABASE_ID. Commit the change to GitHub.
-4. In the D1 database Console, run the SQL from schema.sql.
+3. In Cloudflare, create a D1 database named `topright-cleaning-requests`. Copy the database ID and replace REPLACE_WITH_DATABASE_ID in wrangler.jsonc, then commit the change. The SQL migration is in migrations/0001_create_quote_requests.sql and will be applied by Wrangler.
 5. In the Worker Settings > Variables and Secrets, add these as secrets (not plain text variables):
    ADMIN_USERNAME = toprightcleaning@gmail.com
    ADMIN_PASSWORD = choose a long, unique password and keep it private
