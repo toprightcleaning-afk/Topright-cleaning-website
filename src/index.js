@@ -51,10 +51,11 @@ function escapeHtml(value) {
 }
 function adminPage() {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top Right Cleaning | Admin</title><style>
-  *{box-sizing:border-box}body{margin:0;background:#071426;color:#f8fafc;font:16px system-ui,Arial,sans-serif}.wrap{max-width:1100px;margin:0 auto;padding:28px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #ffffff22;padding-bottom:20px}h1{font-size:24px;margin:0}p{color:#b9c5d6}.btn{background:#f8bd22;color:#111827;border:0;border-radius:7px;padding:11px 16px;font-weight:800;cursor:pointer}.tablewrap{overflow:auto;margin-top:24px;background:#0b2140;border:1px solid #ffffff20;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:760px}th,td{text-align:left;padding:13px;border-bottom:1px solid #ffffff18;vertical-align:top}th{color:#ffe17a}td{color:#e4ebf5}.muted{color:#b9c5d6}.error{color:#ffb4b4}</style></head><body><div class="wrap"><header><div><h1>TOP RIGHT CLEANING — Admin</h1><p>Customer quote requests</p></div><button class="btn" id="logout">Log out</button></header><p id="message" class="muted">Loading requests…</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Name / Company</th><th>Email / Phone</th><th>Property</th><th>Frequency</th><th>Details</th></tr></thead><tbody id="rows"></tbody></table></div></div><script>
+  *{box-sizing:border-box}body{margin:0;background:#071426;color:#f8fafc;font:16px system-ui,Arial,sans-serif}.wrap{max-width:1100px;margin:0 auto;padding:28px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #ffffff22;padding-bottom:20px}h1{font-size:24px;margin:0}p{color:#b9c5d6}.btn{background:#f8bd22;color:#111827;border:0;border-radius:7px;padding:11px 16px;font-weight:800;cursor:pointer}.tablewrap{overflow:auto;margin-top:24px;background:#0b2140;border:1px solid #ffffff20;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:760px}th,td{text-align:left;padding:13px;border-bottom:1px solid #ffffff18;vertical-align:top}th{color:#ffe17a}td{color:#e4ebf5}.muted{color:#b9c5d6}.error{color:#ffb4b4}</style></head><body><div class="wrap"><header><div><h1>TOP RIGHT CLEANING — Admin</h1><p>Customer quote requests</p></div><button class="btn" id="logout">Log out</button></header><p id="message" class="muted">Loading requests…</p><div class="tablewrap"><table><thead><tr><th>Date</th><th>Name / Company</th><th>Email / Phone</th><th>Property</th><th>Frequency</th><th>Details</th></tr></thead><tbody id="rows"></tbody></table></div><h2 style="margin-top:34px">Employee time entries</h2><p id="clockMessage" class="muted">Loading time entries…</p><div class="tablewrap"><table><thead><tr><th>Employee</th><th>Action</th><th>Date and time</th></tr></thead><tbody id="clockRows"></tbody></table></div><p><a href="/clock" style="color:#ffe17a">Open employee time clock →</a></p></div><script>
   const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c]));
   async function load(){try{const r=await fetch('/api/requests');if(r.status===401){location.href='/';return}const d=await r.json();document.getElementById('message').textContent=d.requests.length+' request(s)';document.getElementById('rows').innerHTML=d.requests.map(x=>'<tr><td>'+esc(new Date(x.created_at+'Z').toLocaleString())+'</td><td>'+esc(x.name)+'<br><span class="muted">'+esc(x.company)+'</span></td><td>'+esc(x.email)+'<br>'+esc(x.phone)+'</td><td>'+esc(x.property_type)+'</td><td>'+esc(x.frequency)+'</td><td>'+esc(x.details)+'</td></tr>').join('')||'<tr><td colspan="6">No quote requests yet.</td></tr>';}catch(e){document.getElementById('message').textContent='Could not load requests.';document.getElementById('message').className='error'}}
-  document.getElementById('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.href='/'};load();
+  async function loadClock(){try{const r=await fetch('/api/time-entries');if(r.status===401){location.href='/';return}const d=await r.json();document.getElementById('clockMessage').textContent=d.entries.length+' time entries';document.getElementById('clockRows').innerHTML=d.entries.map(x=>'<tr><td>'+esc(x.employee)+'</td><td>'+esc(x.action)+'</td><td>'+esc(new Date(x.created_at+'Z').toLocaleString())+'</td></tr>').join('')||'<tr><td colspan=3>No time entries yet.</td></tr>';}catch(e){document.getElementById('clockMessage').textContent='Could not load time entries.'}}
+  document.getElementById('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.href='/'};load();loadClock();
   </script></body></html>`;
 }
 export default {
@@ -77,6 +78,24 @@ export default {
         await env.DB.prepare("INSERT INTO quote_requests (name, company, email, phone, property_type, frequency, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))")
           .bind(name, String(body.company||"").slice(0,160), email, String(body.phone||"").slice(0,60), property.slice(0,100), String(body.frequency||"").slice(0,80), String(body.details||"").slice(0,4000)).run();
         return json({ ok: true }, 201);
+      }
+      if (url.pathname === "/clock") return env.ASSETS.fetch(new Request(new URL("/clock.html", request.url), request));
+      if (url.pathname === "/api/clock" && request.method === "POST") {
+        const body = await readJson(request);
+        const employee = String(body.employee || "").trim();
+        const pin = String(body.pin || "");
+        const action = String(body.action || "");
+        if (!env.EMPLOYEE_CLOCK_PIN || pin !== env.EMPLOYEE_CLOCK_PIN) return json({ error: "Incorrect employee clock PIN." }, 401);
+        if (!employee || employee.length > 100 || !["Clock In", "Clock Out"].includes(action)) return json({ error: "Enter your name and choose Clock In or Clock Out." }, 400);
+        const last = await env.DB.prepare("SELECT action FROM employee_time_entries WHERE employee = ? ORDER BY id DESC LIMIT 1").bind(employee).first();
+        if ((action === "Clock In" && last?.action === "Clock In") || (action === "Clock Out" && (!last || last.action === "Clock Out"))) return json({ error: action === "Clock In" ? "You are already clocked in." : "You are not clocked in." }, 409);
+        await env.DB.prepare("INSERT INTO employee_time_entries (employee, action, created_at) VALUES (?, ?, datetime('now'))").bind(employee, action).run();
+        return json({ ok: true, message: action === "Clock In" ? "You are clocked in." : "You are clocked out." }, 201);
+      }
+      if (url.pathname === "/api/time-entries" && request.method === "GET") {
+        if (!await validSession(request, env)) return json({ error: "Sign in required." }, 401);
+        const result = await env.DB.prepare("SELECT employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
+        return json({ entries: result.results || [] });
       }
       if (url.pathname === "/api/requests" && request.method === "GET") {
         if (!await validSession(request, env)) return json({ error: "Sign in required." }, 401);
