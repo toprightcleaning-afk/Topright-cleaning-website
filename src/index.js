@@ -79,7 +79,12 @@ export default {
           .bind(name, String(body.company||"").slice(0,160), email, String(body.phone||"").slice(0,60), property.slice(0,100), String(body.frequency||"").slice(0,80), String(body.details||"").slice(0,4000)).run();
         return json({ ok: true }, 201);
       }
-      if (url.pathname === "/clock") return env.ASSETS.fetch(new Request(new URL("/clock.html", request.url), request));
+      if (url.pathname === "/clock" || url.pathname === "/clock/") {
+        return env.ASSETS.fetch(new Request(new URL("/clock.html", request.url)));
+      }
+      if (url.pathname === "/clock.html") {
+        return env.ASSETS.fetch(new Request(new URL("/clock.html", request.url)));
+      }
       if (url.pathname === "/api/clock" && request.method === "POST") {
         const body = await readJson(request);
         const employee = String(body.employee || "").trim();
