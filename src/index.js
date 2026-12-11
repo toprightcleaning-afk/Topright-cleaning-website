@@ -228,13 +228,15 @@ export default {
         return json({ ok: true, message: "Your time-off request was submitted to management." }, 201);
       }
       if (url.pathname === "/api/time-off" && request.method === "GET") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","supervisor"])) return json({ error: "Your rank cannot view time-off requests." }, 403);
         const result = await env.DB.prepare("SELECT t.id, e.full_name AS employee_name, t.request_type, t.start_date, t.end_date, t.reason, t.status, t.created_at FROM employee_time_off t JOIN employees e ON e.id = t.employee_id ORDER BY CASE t.status WHEN 'Pending' THEN 0 ELSE 1 END, t.id DESC LIMIT 500").all();
         return json({ requests: result.results || [] });
       }
       const timeOffEdit = url.pathname.match(/^\/api\/time-off\/(\d+)$/);
       if (timeOffEdit && (request.method === "PATCH" || request.method === "DELETE")) {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations"])) return json({ error: "Your rank cannot change time-off requests." }, 403);
         const id = Number(timeOffEdit[1]);
         const current = await env.DB.prepare("SELECT id FROM employee_time_off WHERE id = ?").bind(id).first();
         if (!current) return json({ error: "Time-off request not found." }, 404);
@@ -258,12 +260,14 @@ export default {
         return json({ ok: true });
       }
       if (url.pathname === "/api/employees" && request.method === "GET") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","finance"])) return json({ error: "Your rank cannot view employee records." }, 403);
         const result = await env.DB.prepare("SELECT id, full_name, job_title, username, pay_rate, active FROM employees ORDER BY full_name").all();
         return json({ employees: result.results || [] });
       }
       if (url.pathname === "/api/employees" && request.method === "POST") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations"])) return json({ error: "Your rank cannot create employee accounts." }, 403);
         const body = await readJson(request);
         const name = String(body.full_name || "").trim();
         const username = String(body.username || "").trim().toLowerCase();
@@ -283,7 +287,8 @@ export default {
       }
       const employeeEdit = url.pathname.match(/^\/api\/employees\/(\d+)$/);
       if (employeeEdit && (request.method === "PATCH" || request.method === "DELETE")) {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","finance"])) return json({ error: "Your rank cannot edit employee records." }, 403);
         const id = Number(employeeEdit[1]);
         const current = await env.DB.prepare("SELECT id FROM employees WHERE id = ?").bind(id).first();
         if (!current) return json({ error: "Employee not found." }, 404);
@@ -308,7 +313,9 @@ export default {
       }
       const requestEdit = url.pathname.match(/^\/api\/requests\/(\d+)$/);
       if (requestEdit && (request.method === "PATCH" || request.method === "DELETE")) {
-        if (!await validAdmin(request, env)) return json({error:"Sign in required."},401);
+        const admin = await validAdmin(request, env); if (!admin) return json({error:"Sign in required."},401);
+        if (request.method === "DELETE" && !canAdmin(admin, ["owner","ceo"])) return json({error:"Only owners or the CEO can delete customer requests."},403);
+        if (request.method === "PATCH" && !canAdmin(admin, ["owner","ceo","coo","finance","operations"])) return json({error:"Your rank cannot edit customer requests."},403);
         const id=Number(requestEdit[1]);
         const existing=await env.DB.prepare("SELECT id, name, company, email, phone, property_type, frequency, details, amount_due, payment_url, payment_status, paid_amount FROM quote_requests WHERE id = ?").bind(id).first();
         if(!existing)return json({error:"Quote request not found."},404);
@@ -334,7 +341,9 @@ export default {
       }
       const timeEdit = url.pathname.match(/^\/api\/time-entries\/(\d+)$/);
       if (timeEdit && (request.method === "PATCH" || request.method === "DELETE")) {
-        if (!await validAdmin(request, env)) return json({error:"Sign in required."},401);
+        const admin = await validAdmin(request, env); if (!admin) return json({error:"Sign in required."},401);
+        if (request.method === "DELETE" && !canAdmin(admin, ["owner","ceo"])) return json({error:"Only owners or the CEO can delete time records."},403);
+        if (request.method === "PATCH" && !canAdmin(admin, ["owner","ceo","coo","finance"])) return json({error:"Your rank cannot edit time records."},403);
         const id=Number(timeEdit[1]);
         const current=await env.DB.prepare("SELECT id FROM employee_time_entries WHERE id = ?").bind(id).first();
         if(!current)return json({error:"Time record not found."},404);
@@ -378,17 +387,20 @@ export default {
         return json({ ok: true }, 201);
       }
       if (url.pathname === "/api/time-entries" && request.method === "GET") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","finance","supervisor"])) return json({ error: "Your rank cannot view time records." }, 403);
         const result = await env.DB.prepare("SELECT id, employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
         return json({ entries: result.results || [] });
       }
       if (url.pathname === "/api/revenue" && request.method === "GET") {
-        if (!await validAdmin(request, env)) return json({error:"Sign in required."},401);
+        const admin = await validAdmin(request, env); if (!admin) return json({error:"Sign in required."},401);
+        if (!canAdmin(admin, ["owner","ceo","finance"])) return json({error:"Your rank cannot view financial reports."},403);
         const totals=await env.DB.prepare("SELECT COALESCE(SUM(paid_amount),0) AS total_revenue, SUM(CASE WHEN payment_status='Paid' THEN 1 ELSE 0 END) AS paid_count, COALESCE(SUM(CASE WHEN COALESCE(payment_status,'Unpaid')!='Paid' THEN amount_due ELSE 0 END),0) AS outstanding_total FROM quote_requests").first();
         return json(totals||{total_revenue:0,paid_count:0,outstanding_total:0});
       }
       if (url.pathname === "/api/requests" && request.method === "POST") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations"])) return json({ error: "Your rank cannot create customer records." }, 403);
         const body = await readJson(request);
         const name = String(body.name || "").trim(), email = String(body.email || "").trim(), property = String(body.type || "").trim();
         if (!name || name.length > 120 || !email || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !property || property.length > 100) return json({ error: "Enter a valid customer name, email, and property type." }, 400);
@@ -396,7 +408,8 @@ export default {
         return json({ ok: true }, 201);
       }
       if (url.pathname === "/api/requests" && request.method === "GET") {
-        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const admin = await validAdmin(request, env); if (!admin) return json({ error: "Sign in required." }, 401);
+        if (!canAdmin(admin, ["owner","ceo","coo","finance","operations"])) return json({ error: "Your rank cannot view customer requests." }, 403);
         const result = await env.DB.prepare("SELECT id, name, company, email, phone, property_type, frequency, details, created_at, amount_due, payment_url, payment_status, paid_amount FROM quote_requests ORDER BY id DESC LIMIT 500").all();
         return json({ requests: result.results || [] });
       }
