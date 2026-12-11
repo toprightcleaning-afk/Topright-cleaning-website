@@ -173,6 +173,7 @@ export default {
         return new Response(null, { status: 302, headers: { location: google.toString(), "set-cookie": GMAIL_STATE_COOKIE + "=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/api/gmail/callback; Max-Age=600" } });
       }
       if (url.pathname === "/api/gmail/callback" && request.method === "GET") {
+        if (!await validAdmin(request, env)) return new Response("Your admin session expired. Sign in again, then reconnect Gmail.", { status: 401 });
         const state = url.searchParams.get("state") || "", savedState = getCookie(request, GMAIL_STATE_COOKIE);
         const clearState = GMAIL_STATE_COOKIE + "=; HttpOnly; Secure; SameSite=Lax; Path=/api/gmail/callback; Max-Age=0";
         if (!state || !savedState || state !== savedState) return new Response("Google sign-in could not be verified. Return to Admin → Gmail and try again.", { status: 400, headers: { "set-cookie": clearState } });
