@@ -130,6 +130,10 @@ function handbookPage() {
   <p class="notice">This handbook is a general business template, not legal advice. Before distributing it, review it for your actual operations and have North Carolina employment counsel review policies for compliance. Add company-specific pay, leave, safety, complaint, and emergency procedures before adoption.</p>
   </article></main></body></html>`;
 }
+async function ensureOperationsTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS cleaning_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_name TEXT NOT NULL, location TEXT, service_date TEXT NOT NULL, start_time TEXT, employee_id INTEGER, status TEXT NOT NULL DEFAULT 'Scheduled', notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_expenses (id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, amount REAL NOT NULL, vendor TEXT, expense_date TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))").run();
+}
 function adminPage(role = "owner") {
   return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top Right Cleaning | Admin</title><style>
 *{box-sizing:border-box}body{margin:0;background:#071426;color:#f8fafc;font:16px system-ui,Arial,sans-serif}.wrap{max-width:1200px;margin:0 auto;padding:28px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid #ffffff22;padding-bottom:20px}h1{font-size:24px;margin:0}p{color:#b9c5d6}.btn{background:#f8bd22;color:#111827;border:0;border-radius:7px;padding:9px 12px;font-weight:800;cursor:pointer;margin:2px}.danger{background:#ef4444;color:white}.secondary{background:#dbeafe;color:#10213a}.tablewrap{overflow:auto;margin-top:14px;background:#0b2140;border:1px solid #ffffff20;border-radius:12px}table{width:100%;border-collapse:collapse;min-width:720px}th,td{text-align:left;padding:12px;border-bottom:1px solid #ffffff18;vertical-align:top}th{color:#ffe17a}td{color:#e4ebf5}.muted{color:#b9c5d6}.error{color:#ffb4b4}.section{margin-top:34px}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0}.tab{background:#17365d;color:#f8fafc;border:1px solid #ffffff30;border-radius:8px;padding:11px 16px;font-weight:800;cursor:pointer}.tab.active{background:#f8bd22;color:#111827;border-color:#f8bd22}.tab-panel[hidden]{display:none}input,select{padding:12px;border-radius:7px;border:1px solid #cbd5e1;min-width:0;background:#fff;color:#172235;font:inherit}
@@ -371,6 +375,50 @@ export default {
         if(!/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(created))return json({error:"Use date and time format YYYY-MM-DD HH:MM:SS."},400);
         await env.DB.prepare("UPDATE employee_time_entries SET action=?, created_at=? WHERE id=?").bind(action,created.replace("T"," "),id).run();
         return json({ok:true});
+      }
+      if (url.pathname === "/api/jobs" && (request.method === "GET" || request.method === "POST")) {
+        const admin = await validAdmin(request, env); if (!admin) return json({error:"Sign in required."},401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","supervisor"])) return json({error:"Your rank cannot manage cleaning schedules."},403);
+        await ensureOperationsTables(env);
+        if (request.method === "GET") {
+          const result = await env.DB.prepare("SELECT j.id,j.customer_name,j.location,j.service_date,j.start_time,j.employee_id,j.status,j.notes,e.full_name AS employee_name FROM cleaning_jobs j LEFT JOIN employees e ON e.id=j.employee_id ORDER BY j.service_date DESC,j.start_time DESC LIMIT 500").all();
+          return json({jobs:result.results||[]});
+        }
+        const b=await readJson(request),customer=String(b.customer_name||"").trim(),location=String(b.location||"").trim(),date=String(b.service_date||""),time=String(b.start_time||""),notes=String(b.notes||"").trim(),employeeId=b.employee_id?Number(b.employee_id):null;
+        if(!customer||customer.length>160||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||(time&&!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))||location.length>300||notes.length>1000)return json({error:"Enter a customer, valid service date, and valid optional time, location, and notes."},400);
+        if(employeeId!==null){const e=await env.DB.prepare("SELECT id FROM employees WHERE id=? AND active=1").bind(employeeId).first();if(!e)return json({error:"Choose an active employee."},400);}
+        await env.DB.prepare("INSERT INTO cleaning_jobs (customer_name,location,service_date,start_time,employee_id,status,notes) VALUES (?,?,?,?,?,'Scheduled',?)").bind(customer,location,date,time||null,employeeId,notes).run();
+        return json({ok:true},201);
+      }
+      const jobEdit=url.pathname.match(/^\/api\/jobs\/(\d+)$/);
+      if(jobEdit&&(request.method==="PATCH"||request.method==="DELETE")){
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","coo","operations"]))return json({error:"Your rank cannot change cleaning jobs."},403);
+        await ensureOperationsTables(env);const id=Number(jobEdit[1]);
+        if(request.method==="DELETE"){await env.DB.prepare("DELETE FROM cleaning_jobs WHERE id=?").bind(id).run();return json({ok:true});}
+        const b=await readJson(request),status=String(b.status||"");
+        if(!["Scheduled","In Progress","Completed","Cancelled"].includes(status))return json({error:"Choose a valid job status."},400);
+        await env.DB.prepare("UPDATE cleaning_jobs SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+      }
+      if (url.pathname === "/api/expenses" && (request.method === "GET" || request.method === "POST")) {
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","finance"]))return json({error:"Your rank cannot view or record expenses."},403);
+        await ensureOperationsTables(env);
+        if(request.method==="GET"){
+          const rows=await env.DB.prepare("SELECT id,category,amount,vendor,expense_date,notes FROM business_expenses ORDER BY expense_date DESC,id DESC LIMIT 500").all();
+          const total=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM business_expenses").first();
+          const rev=await env.DB.prepare("SELECT COALESCE(SUM(paid_amount),0) AS revenue FROM quote_requests").first();
+          return json({expenses:rows.results||[],total:Number(total?.total||0),revenue:Number(rev?.revenue||0),profit:Number(rev?.revenue||0)-Number(total?.total||0)});
+        }
+        const b=await readJson(request),category=String(b.category||"").trim(),amount=Number(b.amount),vendor=String(b.vendor||"").trim(),date=String(b.expense_date||""),notes=String(b.notes||"").trim();
+        if(!category||category.length>80||!Number.isFinite(amount)||amount<=0||amount>10000000||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||vendor.length>160||notes.length>1000)return json({error:"Enter a category, valid amount and date. Vendor and notes must be under their limits."},400);
+        await env.DB.prepare("INSERT INTO business_expenses(category,amount,vendor,expense_date,notes) VALUES(?,?,?,?,?)").bind(category,amount,vendor,date,notes).run();return json({ok:true},201);
+      }
+      const expenseEdit=url.pathname.match(/^\/api\/expenses\/(\d+)$/);
+      if(expenseEdit&&request.method==="DELETE"){
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","finance"]))return json({error:"Your rank cannot delete expenses."},403);
+        await ensureOperationsTables(env);await env.DB.prepare("DELETE FROM business_expenses WHERE id=?").bind(Number(expenseEdit[1])).run();return json({ok:true});
       }
       if (url.pathname === "/api/login" && request.method === "POST") {
         const body = await readJson(request);
