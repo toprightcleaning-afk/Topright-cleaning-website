@@ -272,9 +272,12 @@ export default {
         if(!current)return json({error:"Quote request not found."},404);
         if(request.method==="DELETE"){await env.DB.prepare("DELETE FROM quote_requests WHERE id = ?").bind(id).run();return json({ok:true});}
         const body=await readJson(request);
-        const name=String(body.name??"").trim(),email=String(body.email??"").trim(),property=String(body.property_type??"").trim();
-        if(!name||name.length>120||!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!property||property.length>100)return json({error:"Enter a valid name, email, and property type."},400);
-        await env.DB.prepare("UPDATE quote_requests SET name=?, company=?, email=?, phone=?, property_type=?, frequency=?, details=? WHERE id=?").bind(name,String(body.company||"").slice(0,160),email,String(body.phone||"").slice(0,60),property,String(body.frequency||"").slice(0,80),String(body.details||"").slice(0,4000),id).run();
+        if (body.name !== undefined || body.email !== undefined || body.property_type !== undefined || body.company !== undefined || body.phone !== undefined || body.frequency !== undefined || body.details !== undefined) {
+          const existing = await env.DB.prepare("SELECT name, company, email, phone, property_type, frequency, details FROM quote_requests WHERE id=?").bind(id).first();
+          const name=String(body.name ?? existing.name).trim(),email=String(body.email ?? existing.email).trim(),property=String(body.property_type ?? existing.property_type).trim();
+          if(!name||name.length>120||!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!property||property.length>100)return json({error:"Enter a valid name, email, and property type."},400);
+          await env.DB.prepare("UPDATE quote_requests SET name=?, company=?, email=?, phone=?, property_type=?, frequency=?, details=? WHERE id=?").bind(name,String(body.company ?? existing.company ?? "").slice(0,160),email,String(body.phone ?? existing.phone ?? "").slice(0,60),property,String(body.frequency ?? existing.frequency ?? "").slice(0,80),String(body.details ?? existing.details ?? "").slice(0,4000),id).run();
+        }
         if (body.amount_due !== undefined || body.payment_url !== undefined || body.payment_status !== undefined) {
           const amount = body.amount_due === undefined ? Number((await env.DB.prepare("SELECT amount_due FROM quote_requests WHERE id=?").bind(id).first())?.amount_due || 0) : Number(body.amount_due);
           const link = body.payment_url === undefined ? null : String(body.payment_url || "").trim();
