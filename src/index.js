@@ -64,7 +64,7 @@ function roleForTitle(title) {
 async function validAdmin(request, env) {
   const id = await sessionId(request, env, COOKIE_NAME);
   if (!id) return null;
-  if (id === String(env.ADMIN_USERNAME || "")) return { kind: "owner", role: "owner", name: "Founders & Owners" };
+  if (id === String(env.ADMIN_USERNAME || "") || (env.OWNER2_USERNAME && id === String(env.OWNER2_USERNAME))) return { kind: "owner", role: "owner", name: "Founders & Owners" };
   if (!id.startsWith("employee:")) return null;
   const employeeId = Number(id.slice(9));
   if (!Number.isSafeInteger(employeeId) || employeeId < 1) return null;
@@ -444,9 +444,14 @@ export default {
         if (!env.SESSION_SECRET) {
           return json({ error: "Admin login is missing SESSION_SECRET in this Worker environment." }, 503);
         }
-        if (username === configuredUsername.toLowerCase()) {
-          if (password !== configuredPassword) return json({ error: "Incorrect username or password. Check that the credentials match the secrets for this website environment." }, 401);
-          const token = await makeSession(env, configuredUsername);
+        const owner2Username = String(env.OWNER2_USERNAME || "").trim();
+        const owner2Password = String(env.OWNER2_PASSWORD || "");
+        if (username === configuredUsername.toLowerCase() || (owner2Username && username === owner2Username.toLowerCase())) {
+          const isFirstOwner = username === configuredUsername.toLowerCase();
+          const expectedPassword = isFirstOwner ? configuredPassword : owner2Password;
+          const sessionUsername = isFirstOwner ? configuredUsername : owner2Username;
+          if (!expectedPassword || password !== expectedPassword) return json({ error: "Incorrect owner username or password. Check the Production owner secrets." }, 401);
+          const token = await makeSession(env, sessionUsername);
           return json({ ok: true, role: "owner" }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
         }
         const employee = await env.DB.prepare("SELECT id, password_salt, password_hash, job_title FROM employees WHERE username = ? COLLATE NOCASE AND active = 1").bind(username).first();
