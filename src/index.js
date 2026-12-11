@@ -310,8 +310,18 @@ export default {
         const body = await readJson(request);
         const username = String(body.username || "").trim().toLowerCase();
         const password = String(body.password || "");
-        if (username !== String(env.ADMIN_USERNAME || "").toLowerCase() || password !== String(env.ADMIN_PASSWORD || "")) return json({ error: "Incorrect username or password." }, 401);
-        const token = await makeSession(env, env.ADMIN_USERNAME);
+        const configuredUsername = String(env.ADMIN_USERNAME || "").trim();
+        const configuredPassword = String(env.ADMIN_PASSWORD || "");
+        if (!configuredUsername || !configuredPassword) {
+          return json({ error: "Admin login is not fully configured. Check ADMIN_USERNAME and ADMIN_PASSWORD in this Worker environment." }, 503);
+        }
+        if (!env.SESSION_SECRET) {
+          return json({ error: "Admin login is missing SESSION_SECRET in this Worker environment." }, 503);
+        }
+        if (username !== configuredUsername.toLowerCase() || password !== configuredPassword) {
+          return json({ error: "Incorrect username or password. Check that the credentials match the secrets for the website environment you are using." }, 401);
+        }
+        const token = await makeSession(env, configuredUsername);
         return json({ ok: true }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
       }
       if (url.pathname === "/api/logout" && request.method === "POST") return json({ ok: true }, 200, { "set-cookie": COOKIE_NAME + "=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
