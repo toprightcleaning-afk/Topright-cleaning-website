@@ -335,9 +335,22 @@ export default {
         if (!env.SESSION_SECRET) {
           return json({ error: "Admin login is missing SESSION_SECRET in this Worker environment." }, 503);
         }
-        if (username !== configuredUsername.toLowerCase() || password !== configuredPassword) {
-          return json({ error: "Incorrect username or password. Check that the credentials match the secrets for the website environment you are using." }, 401);
+        const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+        const now = Math.floor(Date.now() / 1000);
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_login_attempts (ip TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, window_started INTEGER NOT NULL, locked_until INTEGER NOT NULL DEFAULT 0)").run();
+        const attempt = await env.DB.prepare("SELECT attempts, window_started, locked_until FROM admin_login_attempts WHERE ip = ?").bind(ip).first();
+        if (attempt && Number(attempt.locked_until) > now) {
+          return json({ error: "Too many sign-in attempts. Please wait 15 minutes before trying again." }, 429, { "retry-after": String(Number(attempt.locked_until) - now) });
         }
+        if (username !== configuredUsername.toLowerCase() || password !== configuredPassword) {
+          await env.DB.prepare("INSERT INTO admin_login_attempts (ip, attempts, window_started, locked_until) VALUES (?, 1, ?, 0) ON CONFLICT(ip) DO UPDATE SET attempts = CASE WHEN admin_login_attempts.window_started <= ? THEN 1 ELSE admin_login_attempts.attempts + 1 END, window_started = CASE WHEN admin_login_attempts.window_started <= ? THEN excluded.window_started ELSE admin_login_attempts.window_started END, locked_until = CASE WHEN (CASE WHEN admin_login_attempts.window_started <= ? THEN 1 ELSE admin_login_attempts.attempts + 1 END) >= 5 THEN ? ELSE admin_login_attempts.locked_until END").bind(ip, now, now - 900, now - 900, now - 900, now + 900).run();
+          const updated = await env.DB.prepare("SELECT attempts FROM admin_login_attempts WHERE ip = ?").bind(ip).first();
+          if (updated && Number(updated.attempts) >= 5) {
+            return json({ error: "Too many sign-in attempts. Please wait 15 minutes before trying again." }, 429, { "retry-after": "900" });
+          }
+          return json({ error: "Incorrect username or password. Check that the credentials match the secrets for this Worker environment." }, 401);
+        }
+        await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip = ?").bind(ip).run();
         const token = await makeSession(env, configuredUsername);
         return json({ ok: true }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
       }
