@@ -50,10 +50,31 @@ async function sessionId(request, env, cookieName) {
     return data.id;
   } catch { return null; }
 }
+function roleForTitle(title) {
+  const t = String(title || "").toLowerCase();
+  if (t.includes("chief executive officer") || t.includes("rank 2")) return "ceo";
+  if (t.includes("chief operating officer")) return "coo";
+  if (t.includes("finance")) return "finance";
+  if (t.includes("operations manager")) return "operations";
+  if (t.includes("site supervisor") || t.includes("area / site")) return "supervisor";
+  if (t.includes("rank 6") || t.includes("lead cleaning")) return "lead";
+  if (t.includes("rank 7") || t.includes("senior cleaning")) return "senior";
+  return "technician";
+}
 async function validAdmin(request, env) {
   const id = await sessionId(request, env, COOKIE_NAME);
-  return id === String(env.ADMIN_USERNAME || "") ? id : null;
+  if (!id) return null;
+  if (id === String(env.ADMIN_USERNAME || "")) return { kind: "owner", role: "owner", name: "Founders & Owners" };
+  if (!id.startsWith("employee:")) return null;
+  const employeeId = Number(id.slice(9));
+  if (!Number.isSafeInteger(employeeId) || employeeId < 1) return null;
+  const employee = await env.DB.prepare("SELECT id, full_name, job_title FROM employees WHERE id = ? AND active = 1").bind(employeeId).first();
+  if (!employee) return null;
+  const role = roleForTitle(employee.job_title);
+  if (!["ceo", "coo", "finance", "operations", "supervisor"].includes(role)) return null;
+  return { kind: "employee", id: employee.id, name: employee.full_name, title: employee.job_title, role };
 }
+function canAdmin(admin, roles) { return !!admin && roles.includes(admin.role); }
 async function validEmployee(request, env) {
   const id = await sessionId(request, env, EMPLOYEE_COOKIE);
   if (!id) return null;
@@ -336,11 +357,17 @@ export default {
         if (!env.SESSION_SECRET) {
           return json({ error: "Admin login is missing SESSION_SECRET in this Worker environment." }, 503);
         }
-        if (username !== configuredUsername.toLowerCase() || password !== configuredPassword) {
-          return json({ error: "Incorrect username or password. Check that the credentials match the secrets for the website environment you are using." }, 401);
+        if (username === configuredUsername.toLowerCase()) {
+          if (password !== configuredPassword) return json({ error: "Incorrect username or password. Check that the credentials match the secrets for this website environment." }, 401);
+          const token = await makeSession(env, configuredUsername);
+          return json({ ok: true, role: "owner" }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
         }
-        const token = await makeSession(env, configuredUsername);
-        return json({ ok: true }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
+        const employee = await env.DB.prepare("SELECT id, password_salt, password_hash, job_title FROM employees WHERE username = ? COLLATE NOCASE AND active = 1").bind(username).first();
+        if (!employee || await passwordHash(password, employee.password_salt) !== employee.password_hash) return json({ error: "Incorrect username or password." }, 401);
+        const role = roleForTitle(employee.job_title);
+        if (!["ceo", "coo", "finance", "operations", "supervisor"].includes(role)) return json({ error: "This rank uses the Employee Portal. Please sign in at /employee." }, 403);
+        const token = await makeSession(env, "employee:" + employee.id);
+        return json({ ok: true, role }, 200, { "set-cookie": COOKIE_NAME + "=" + encodeURIComponent(token) + "; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=" + SESSION_SECONDS });
       }
       if (url.pathname === "/api/logout" && request.method === "POST") return json({ ok: true }, 200, { "set-cookie": COOKIE_NAME + "=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" });
       if (url.pathname === "/api/quotes" && request.method === "POST") {
