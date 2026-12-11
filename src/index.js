@@ -72,6 +72,15 @@ async function passwordHash(password, salt) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" }, key, 256);
   return b64url(bits);
 }
+const GMAIL_STATE_COOKIE = "trc_gmail_oauth_state";
+function randomToken(bytes = 32) { return b64url(crypto.getRandomValues(new Uint8Array(bytes))); }
+async function encryptGmailToken(value, secret) {
+  const rawKey = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  return b64url(iv) + "." + b64url(encrypted);
+}
 function handbookPage() {
   return String.raw`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Employee Handbook | The Top Right Cleaning</title><style>
   *{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#172235;font:16px/1.65 Arial, sans-serif}.wrap{max-width:900px;margin:28px auto;padding:0 16px}.paper{background:#fff;padding:42px 54px;border-radius:12px;box-shadow:0 8px 35px #12213a18}.top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:20px}.top a{color:#12345a}.brand{font-weight:800;letter-spacing:.08em;color:#12345a}.eyebrow{color:#9b7411;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem}h1{font-size:2.2rem;line-height:1.15;color:#102747;margin:.35rem 0}h2{font-size:1.35rem;color:#102747;border-bottom:2px solid #e8bd45;padding-bottom:6px;margin:30px 0 10px}h3{font-size:1.05rem;color:#17385e;margin:18px 0 4px}p{margin:8px 0}ul{padding-left:23px;margin:8px 0}li{margin:5px 0}.sub{color:#64748b}.rank{padding:10px 14px;border-left:4px solid #d8aa2e;background:#f7f9fc;margin:12px 0}.ack{border:1px solid #cbd5e1;padding:18px;margin-top:20px}.line{border-bottom:1px solid #64748b;display:inline-block;min-width:220px;height:24px}.notice{font-size:.86rem;color:#59677b;border-top:1px solid #d9e0e8;padding-top:14px;margin-top:28px}.actions{display:flex;gap:8px;flex-wrap:wrap}.btn{background:#12345a;color:white;border:0;border-radius:7px;padding:10px 15px;text-decoration:none;font-weight:700;cursor:pointer}.btn.gold{background:#e8b52f;color:#172235}@media(max-width:600px){.paper{padding:24px 20px}h1{font-size:1.8rem}}@media print{body{background:white}.wrap{margin:0;max-width:none;padding:0}.paper{box-shadow:none;padding:0}.top,.actions{display:none}h2{break-after:avoid}.rank{break-inside:avoid}}
@@ -144,6 +153,44 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
+      if (url.pathname === "/admin/gmail") {
+        if (!await validAdmin(request, env)) return Response.redirect(new URL("/", request.url).toString(), 302);
+        const html = "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Gmail Connection</title><style>body{font:16px Arial;background:#f1f5f9;color:#172235;padding:30px}.card{max-width:620px;margin:40px auto;background:white;padding:28px;border-radius:12px}a.btn{display:inline-block;background:#12345a;color:white;padding:12px 18px;border-radius:8px;text-decoration:none}</style></head><body><main class=card><h1>TOP RIGHT CLEANING — Gmail</h1><p id=status>Checking connection…</p><p><a class=btn href=/api/gmail/connect>Connect Gmail</a></p><p>Connect Toprightcleaning@gmail.com. Customer quotes and important decisions will still require your approval.</p><p><a href=/admin>Back to Admin</a></p></main><script>fetch(\"/api/gmail/status\").then(r=>r.json()).then(d=>document.getElementById(\"status\").textContent=d.connected?\"Connected to \"+d.email:\"Not connected yet.\").catch(()=>document.getElementById(\"status\").textContent=\"Could not check connection.\");if(new URLSearchParams(location.search).get(\"connected\")==\"1\")document.getElementById(\"status\").textContent=\"Gmail connected successfully.\";</script></body></html>";
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (url.pathname === "/api/gmail/status" && request.method === "GET") {
+        if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
+        const row = await env.DB.prepare("SELECT email FROM gmail_connection WHERE id = 1").first();
+        return json({ connected: !!row, email: row?.email || null });
+      }
+      if (url.pathname === "/api/gmail/connect" && request.method === "GET") {
+        if (!await validAdmin(request, env)) return Response.redirect(new URL("/", request.url).toString(), 302);
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GMAIL_TOKEN_ENCRYPTION_KEY) return new Response("Gmail setup is not finished. Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GMAIL_TOKEN_ENCRYPTION_KEY as Cloudflare Worker secrets first.", { status: 503 });
+        const state = randomToken();
+        const redirectUri = new URL("/api/gmail/callback", request.url).toString();
+        const google = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        google.search = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: redirectUri, response_type: "code", scope: "openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send", access_type: "offline", prompt: "consent", state }).toString();
+        return new Response(null, { status: 302, headers: { location: google.toString(), "set-cookie": GMAIL_STATE_COOKIE + "=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/api/gmail/callback; Max-Age=600" } });
+      }
+      if (url.pathname === "/api/gmail/callback" && request.method === "GET") {
+        const state = url.searchParams.get("state") || "", savedState = getCookie(request, GMAIL_STATE_COOKIE);
+        const clearState = GMAIL_STATE_COOKIE + "=; HttpOnly; Secure; SameSite=Lax; Path=/api/gmail/callback; Max-Age=0";
+        if (!state || !savedState || state !== savedState) return new Response("Google sign-in could not be verified. Return to Admin → Gmail and try again.", { status: 400, headers: { "set-cookie": clearState } });
+        if (url.searchParams.has("error")) return new Response("Google authorization was not completed. Return to Admin → Gmail and try again.", { status: 400, headers: { "set-cookie": clearState } });
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GMAIL_TOKEN_ENCRYPTION_KEY) return new Response("Gmail setup is missing required Cloudflare secrets.", { status: 503, headers: { "set-cookie": clearState } });
+        const code = url.searchParams.get("code");
+        if (!code) return new Response("Google did not return an authorization code.", { status: 400, headers: { "set-cookie": clearState } });
+        const redirectUri = new URL("/api/gmail/callback", request.url).toString();
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: redirectUri, grant_type: "authorization_code" }) });
+        const tokens = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokens.refresh_token) return new Response("Google did not provide a refresh token. Return to Admin → Gmail and reconnect.", { status: 400, headers: { "set-cookie": clearState } });
+        const profileResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { authorization: "Bearer " + tokens.access_token } });
+        const profile = await profileResponse.json();
+        if (!profileResponse.ok || String(profile.email || "").toLowerCase() !== "toprightcleaning@gmail.com") return new Response("Please connect the business account Toprightcleaning@gmail.com. The account used did not match.", { status: 403, headers: { "set-cookie": clearState } });
+        const encrypted = await encryptGmailToken(tokens.refresh_token, env.GMAIL_TOKEN_ENCRYPTION_KEY);
+        await env.DB.prepare("INSERT INTO gmail_connection (id, email, encrypted_refresh_token, updated_at) VALUES (1, ?, ?, datetime('now')) ON CONFLICT(id) DO UPDATE SET email=excluded.email, encrypted_refresh_token=excluded.encrypted_refresh_token, updated_at=datetime('now')").bind(profile.email, encrypted).run();
+        return new Response(null, { status: 302, headers: { location: new URL("/admin/gmail?connected=1", request.url).toString(), "set-cookie": clearState } });
+      }
       if (url.pathname === "/employee" || url.pathname === "/employee/") {
         return env.ASSETS.fetch(new Request(new URL("/employee.html", request.url).toString(), { headers: request.headers }));
       }
