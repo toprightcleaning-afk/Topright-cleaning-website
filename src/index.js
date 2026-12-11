@@ -271,13 +271,26 @@ export default {
       if (requestEdit && (request.method === "PATCH" || request.method === "DELETE")) {
         if (!await validAdmin(request, env)) return json({error:"Sign in required."},401);
         const id=Number(requestEdit[1]);
-        const current=await env.DB.prepare("SELECT id FROM quote_requests WHERE id = ?").bind(id).first();
-        if(!current)return json({error:"Quote request not found."},404);
+        const existing=await env.DB.prepare("SELECT id, name, company, email, phone, property_type, frequency, details, amount_due, payment_url, payment_status, paid_amount FROM quote_requests WHERE id = ?").bind(id).first();
+        if(!existing)return json({error:"Quote request not found."},404);
         if(request.method==="DELETE"){await env.DB.prepare("DELETE FROM quote_requests WHERE id = ?").bind(id).run();return json({ok:true});}
         const body=await readJson(request);
-        const name=String(body.name??"").trim(),email=String(body.email??"").trim(),property=String(body.property_type??"").trim();
-        if(!name||name.length>120||!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!property||property.length>100)return json({error:"Enter a valid name, email, and property type."},400);
-        await env.DB.prepare("UPDATE quote_requests SET name=?, company=?, email=?, phone=?, property_type=?, frequency=?, details=? WHERE id=?").bind(name,String(body.company||"").slice(0,160),email,String(body.phone||"").slice(0,60),property,String(body.frequency||"").slice(0,80),String(body.details||"").slice(0,4000),id).run();
+        if (["name","company","email","phone","property_type","frequency","details"].some(k=>body[k]!==undefined)) {
+          const name=String(body.name??existing.name).trim(),email=String(body.email??existing.email).trim(),property=String(body.property_type??existing.property_type).trim();
+          if(!name||name.length>120||!email||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!property||property.length>100)return json({error:"Enter a valid name, email, and property type."},400);
+          await env.DB.prepare("UPDATE quote_requests SET name=?, company=?, email=?, phone=?, property_type=?, frequency=?, details=? WHERE id=?").bind(name,String(body.company??existing.company??"").slice(0,160),email,String(body.phone??existing.phone??"").slice(0,60),property,String(body.frequency??existing.frequency??"").slice(0,80),String(body.details??existing.details??"").slice(0,4000),id).run();
+        }
+        if (body.amount_due !== undefined || body.payment_url !== undefined || body.payment_status !== undefined) {
+          const amount=body.amount_due===undefined?Number(existing.amount_due||0):Number(body.amount_due);
+          const link=body.payment_url===undefined?existing.payment_url:String(body.payment_url||"").trim();
+          const status=body.payment_status===undefined?String(existing.payment_status||"Unpaid"):String(body.payment_status);
+          if(!Number.isFinite(amount)||amount<0||amount>10000000)return json({error:"Enter a valid amount."},400);
+          if(link&&link.length>2000)return json({error:"Payment link is too long."},400);
+          if(link&&!/^https:\/\//i.test(link))return json({error:"Payment link must start with https://"},400);
+          if(!["Unpaid","Paid"].includes(status))return json({error:"Payment status must be Unpaid or Paid."},400);
+          const paid= status==="Paid" ? amount : 0;
+          await env.DB.prepare("UPDATE quote_requests SET amount_due=?, payment_url=?, payment_status=?, paid_amount=?, paid_at=CASE WHEN ?='Paid' THEN COALESCE(paid_at,datetime('now')) ELSE NULL END WHERE id=?").bind(amount,link,status,paid,status,id).run();
+        }
         return json({ok:true});
       }
       const timeEdit = url.pathname.match(/^\/api\/time-entries\/(\d+)$/);
@@ -314,9 +327,14 @@ export default {
         const result = await env.DB.prepare("SELECT id, employee, action, created_at FROM employee_time_entries ORDER BY id DESC LIMIT 500").all();
         return json({ entries: result.results || [] });
       }
+      if (url.pathname === "/api/revenue" && request.method === "GET") {
+        if (!await validAdmin(request, env)) return json({error:"Sign in required."},401);
+        const totals=await env.DB.prepare("SELECT COALESCE(SUM(paid_amount),0) AS total_revenue, SUM(CASE WHEN payment_status='Paid' THEN 1 ELSE 0 END) AS paid_count, COALESCE(SUM(CASE WHEN COALESCE(payment_status,'Unpaid')!='Paid' THEN amount_due ELSE 0 END),0) AS outstanding_total FROM quote_requests").first();
+        return json(totals||{total_revenue:0,paid_count:0,outstanding_total:0});
+      }
       if (url.pathname === "/api/requests" && request.method === "GET") {
         if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
-        const result = await env.DB.prepare("SELECT id, name, company, email, phone, property_type, frequency, details, created_at FROM quote_requests ORDER BY id DESC LIMIT 500").all();
+        const result = await env.DB.prepare("SELECT id, name, company, email, phone, property_type, frequency, details, created_at, amount_due, payment_url, payment_status, paid_amount FROM quote_requests ORDER BY id DESC LIMIT 500").all();
         return json({ requests: result.results || [] });
       }
       if (url.pathname === "/handbook") {
