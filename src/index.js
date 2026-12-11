@@ -210,7 +210,7 @@ export default {
         const result = await env.DB.prepare("SELECT t.id, e.full_name AS employee_name, t.request_type, t.start_date, t.end_date, t.reason, t.status, t.created_at FROM employee_time_off t JOIN employees e ON e.id = t.employee_id ORDER BY CASE t.status WHEN 'Pending' THEN 0 ELSE 1 END, t.id DESC LIMIT 500").all();
         return json({ requests: result.results || [] });
       }
-      const timeOffEdit = url.pathname.match(/^\\/api\\/time-off\\/(\\d+)$/);
+      const timeOffEdit = url.pathname.match(/^\/api\/time-off\/(\d+)$/);
       if (timeOffEdit && (request.method === "PATCH" || request.method === "DELETE")) {
         if (!await validAdmin(request, env)) return json({ error: "Sign in required." }, 401);
         const id = Number(timeOffEdit[1]);
