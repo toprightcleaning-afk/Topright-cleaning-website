@@ -146,6 +146,7 @@ const roleTabs = {owner:['overview','requests','time','employees','timeoff','pay
 const allowedTabs = roleTabs[ADMIN_ROLE] || [];
 document.querySelectorAll('[data-tab]').forEach(el=>{if(!allowedTabs.includes(el.dataset.tab))el.remove()});
 document.querySelectorAll('.tab-panel').forEach(el=>{if(!allowedTabs.includes(el.id.replace('panel-','')))el.remove()});
+const firstAllowedTab = allowedTabs[0];document.querySelectorAll('.tab-panel').forEach(el=>{el.hidden=el.id!=='panel-'+firstAllowedTab});const firstTabButton=document.querySelector('[data-tab="'+firstAllowedTab+'"]');if(firstTabButton)firstTabButton.classList.add('active');
 if(ADMIN_ROLE!=='owner'){const rank=document.querySelector('#employeeForm select[name="job_title"]');if(rank){rank.disabled=true;rank.style.display='none';}}
 if(ADMIN_ROLE==='finance'){document.getElementById('customerForm')?.remove();document.getElementById('employeeForm')?.remove();}
 if(ADMIN_ROLE==='supervisor'){document.querySelectorAll('#clockRows button,#timeOffRows button').forEach(b=>b.remove());}
