@@ -376,6 +376,51 @@ export default {
         await env.DB.prepare("UPDATE employee_time_entries SET action=?, created_at=? WHERE id=?").bind(action,created.replace("T"," "),id).run();
         return json({ok:true});
       }
+      if (url.pathname === "/api/jobs" && (request.method === "GET" || request.method === "POST")) {
+        const admin = await validAdmin(request, env); if (!admin) return json({error:"Sign in required."},401);
+        if (!canAdmin(admin, ["owner","ceo","coo","operations","supervisor"])) return json({error:"Your rank cannot view cleaning schedules."},403);
+        if (request.method === "POST" && !canAdmin(admin, ["owner","ceo","coo","operations"])) return json({error:"Only management can schedule cleaning jobs."},403);
+        await ensureOperationsTables(env);
+        if (request.method === "GET") {
+          const result = await env.DB.prepare("SELECT j.id,j.customer_name,j.location,j.service_date,j.start_time,j.employee_id,j.status,j.notes,e.full_name AS employee_name FROM cleaning_jobs j LEFT JOIN employees e ON e.id=j.employee_id ORDER BY j.service_date DESC,j.start_time DESC LIMIT 500").all();
+          return json({jobs:result.results||[]});
+        }
+        const b=await readJson(request),customer=String(b.customer_name||"").trim(),location=String(b.location||"").trim(),date=String(b.service_date||""),time=String(b.start_time||""),notes=String(b.notes||"").trim(),employeeId=b.employee_id?Number(b.employee_id):null;
+        if(!customer||customer.length>160||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||(time&&!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))||location.length>300||notes.length>1000)return json({error:"Enter a customer, valid service date, and valid optional time, location, and notes."},400);
+        if(employeeId!==null){const e=await env.DB.prepare("SELECT id FROM employees WHERE id=? AND active=1").bind(employeeId).first();if(!e)return json({error:"Choose an active employee."},400);}
+        await env.DB.prepare("INSERT INTO cleaning_jobs (customer_name,location,service_date,start_time,employee_id,status,notes) VALUES (?,?,?,?,?,'Scheduled',?)").bind(customer,location,date,time||null,employeeId,notes).run();
+        return json({ok:true},201);
+      }
+      const jobEdit=url.pathname.match(/^\/api\/jobs\/(\d+)$/);
+      if(jobEdit&&(request.method==="PATCH"||request.method==="DELETE")){
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","coo","operations"]))return json({error:"Your rank cannot change cleaning jobs."},403);
+        await ensureOperationsTables(env);const id=Number(jobEdit[1]);
+        if(request.method==="DELETE"){await env.DB.prepare("DELETE FROM cleaning_jobs WHERE id=?").bind(id).run();return json({ok:true});}
+        const b=await readJson(request),status=String(b.status||"");
+        if(!["Scheduled","In Progress","Completed","Cancelled"].includes(status))return json({error:"Choose a valid job status."},400);
+        await env.DB.prepare("UPDATE cleaning_jobs SET status=? WHERE id=?").bind(status,id).run();return json({ok:true});
+      }
+      if (url.pathname === "/api/expenses" && (request.method === "GET" || request.method === "POST")) {
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","finance"]))return json({error:"Your rank cannot view or record expenses."},403);
+        await ensureOperationsTables(env);
+        if(request.method==="GET"){
+          const rows=await env.DB.prepare("SELECT id,category,amount,vendor,expense_date,notes FROM business_expenses ORDER BY expense_date DESC,id DESC LIMIT 500").all();
+          const total=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS total FROM business_expenses").first();
+          const rev=await env.DB.prepare("SELECT COALESCE(SUM(paid_amount),0) AS revenue FROM quote_requests").first();
+          return json({expenses:rows.results||[],total:Number(total?.total||0),profit:Number(rev?.revenue||0)-Number(total?.total||0)});
+        }
+        const b=await readJson(request),category=String(b.category||"").trim(),amount=Number(b.amount),vendor=String(b.vendor||"").trim(),date=String(b.expense_date||""),notes=String(b.notes||"").trim();
+        if(!category||category.length>80||!Number.isFinite(amount)||amount<=0||amount>10000000||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||vendor.length>160||notes.length>1000)return json({error:"Enter a category, valid amount and date. Vendor and notes must be under their limits."},400);
+        await env.DB.prepare("INSERT INTO business_expenses(category,amount,vendor,expense_date,notes) VALUES(?,?,?,?,?)").bind(category,amount,vendor,date,notes).run();return json({ok:true},201);
+      }
+      const expenseEdit=url.pathname.match(/^\/api\/expenses\/(\d+)$/);
+      if(expenseEdit&&request.method==="DELETE"){
+        const admin=await validAdmin(request,env);if(!admin)return json({error:"Sign in required."},401);
+        if(!canAdmin(admin,["owner","ceo","finance"]))return json({error:"Your rank cannot delete expenses."},403);
+        await ensureOperationsTables(env);await env.DB.prepare("DELETE FROM business_expenses WHERE id=?").bind(Number(expenseEdit[1])).run();return json({ok:true});
+      }
       if (url.pathname === "/api/login" && request.method === "POST") {
         const body = await readJson(request);
         const username = String(body.username || "").trim().toLowerCase();
