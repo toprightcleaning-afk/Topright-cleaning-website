@@ -1,0 +1,18 @@
+{
+  "name": "Top Right AI",
+  "short_name": "Top Right AI",
+  "start_url": "/topright-ai",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#071426",
+  "theme_color": "#071426",
+  "description": "Your business and personal AI assistant.",
+  "icons": [
+    {
+      "src": "/topright-ai-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
