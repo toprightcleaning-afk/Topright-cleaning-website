@@ -507,10 +507,43 @@ export default {
         if (admin && admin.role === "owner") return Response.redirect(new URL("/admin", request.url).toString(), 302);
         return new Response(ownerLoginPage(), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
       }
+      if (url.pathname === "/topright-ai" || url.pathname === "/topright-ai/") {
+        const admin = await validAdmin(request, env);
+        if (!admin) return Response.redirect(new URL("/owner-login", request.url).toString(), 302);
+        return env.ASSETS.fetch(new Request(new URL("/topright-ai.html", request.url), request));
+      }
       if (url.pathname === "/admin") {
         const admin = await validAdmin(request, env);
         if (!admin) return Response.redirect(new URL("/", request.url).toString(), 302);
         return new Response(adminPage(admin.role), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+      }
+      if (url.pathname === "/api/ai/chat" && request.method === "POST") {
+        const admin = await validAdmin(request, env);
+        if (!admin) return json({ error: "Please sign in with an owner or management account to use Top Right AI." }, 401);
+        if (!env.AI_API_KEY) return json({ error: "Top Right AI is built, but its AI connection is not configured yet. The owner must add the AI_API_KEY secret in Cloudflare Worker settings." }, 503);
+        let body;
+        try { body = await readJson(request); } catch { return json({ error: "Send a valid JSON message." }, 400); }
+        const messages = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+        if (!messages.length || messages.some(m => !m || !["user","assistant"].includes(m.role) || typeof m.content !== "string" || !m.content.trim() || m.content.length > 6000)) return json({ error: "Messages must contain valid user or assistant text under 6,000 characters each." }, 400);
+        const system = "You are Top Right AI, the private AI assistant for the owner and authorized managers of The Top Right Cleaning. You also help with everyday personal tasks, writing, planning, learning, and research. Be practical, clear, respectful, and honest. For business questions, help with commercial cleaning operations, customer communication, estimates, scheduling, employee management, quality control, and business growth. You do not currently have direct access to company records, email, calendars, payments, or the ability to make changes in the business system. Never claim you checked records or completed an action unless a connected tool actually did it. Ask for missing details when needed. Do not request passwords, API keys, or secret credentials. Treat customer and employee information as confidential. For legal, tax, safety, and financial decisions, give general information and recommend qualified professional review where appropriate.";
+        try {
+          const upstream = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { "authorization": "Bearer " + env.AI_API_KEY, "content-type": "application/json" },
+            body: JSON.stringify({ model: env.AI_MODEL || "gpt-4.1-mini", messages: [{ role: "system", content: system }, ...messages], temperature: 0.6, max_tokens: 900 })
+          });
+          if (!upstream.ok) {
+            console.error("Top Right AI provider returned status:", upstream.status);
+            return json({ error: upstream.status === 401 ? "The AI connection key was rejected. The owner must check the AI_API_KEY secret." : "The AI service is temporarily unavailable. Please try again shortly." }, 502);
+          }
+          const result = await upstream.json();
+          const reply = result?.choices?.[0]?.message?.content;
+          if (typeof reply !== "string" || !reply.trim()) return json({ error: "The AI service returned an empty response. Please try again." }, 502);
+          return json({ reply: reply.trim() });
+        } catch (error) {
+          console.error("Top Right AI request failed:", String(error?.message || error));
+          return json({ error: "Top Right AI could not reach its AI service. Please try again." }, 502);
+        }
       }
       if (url.pathname.startsWith("/api/")) return json({ error: "Not found." }, 404);
       return env.ASSETS.fetch(request);
